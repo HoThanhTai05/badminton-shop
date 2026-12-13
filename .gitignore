@@ -1,0 +1,10 @@
+# Môi trường ảo & thư viện
+venv/
+__pycache__/
+node_modules/
+dist/
+
+# File chứa khóa bí mật (không đẩy lên GitHub)
+.env
+backend/.env
+frontend/.env
