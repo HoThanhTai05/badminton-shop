@@ -1,25 +1,35 @@
+from datetime import datetime
 from decimal import Decimal
+from typing import Optional
 from pydantic import BaseModel, ConfigDict, Field
-from app.schemas.product import ProductOut
 
 
-class CartItemCreate(BaseModel):
-    product_id: int
+class CartAddRequest(BaseModel):
+    variant_id: int
     quantity: int = Field(default=1, ge=1, le=99)
 
 
-class CartItemUpdate(BaseModel):
-    quantity: int = Field(..., ge=1, le=99)
+class CartUpdateRequest(BaseModel):
+    quantity: int = Field(ge=1, le=99)
 
 
 class CartItemOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
     id: int
+    variant_id: int
     product_id: int
+    product_name: str
+    product_slug: str
+    brand_name: Optional[str] = None
+    variant_name: str
+    sku: str
+    price: Decimal
+    stock: int
     quantity: int
     subtotal: Decimal
-    product: ProductOut
-
-    model_config = ConfigDict(from_attributes=True)
+    image_url: Optional[str] = None
+    created_at: datetime
 
 
 class CartSummaryOut(BaseModel):

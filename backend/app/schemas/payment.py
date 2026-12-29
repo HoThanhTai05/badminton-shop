@@ -1,17 +1,15 @@
 from decimal import Decimal
 from typing import Optional
-from pydantic import BaseModel, Field
+from pydantic import BaseModel
 
 
 class CheckoutSessionRequest(BaseModel):
-    order_id: Optional[int] = Field(
-        default=None,
-        description="ID đơn hàng đã tạo trước đó. Nếu để trống, backend sẽ tự tạo đơn từ giỏ hàng hiện tại.",
-    )
-    shipping_name: Optional[str] = Field(default=None, min_length=2, max_length=120)
-    shipping_phone: Optional[str] = Field(default=None, min_length=8, max_length=30)
-    shipping_address: Optional[str] = Field(default=None, min_length=5)
+    order_id: Optional[int] = None
+    receiver_name: Optional[str] = None
+    receiver_phone: Optional[str] = None
+    shipping_address: Optional[str] = None
     note: Optional[str] = None
+    coupon_code: Optional[str] = None
 
 
 class CheckoutSessionResponse(BaseModel):
@@ -23,12 +21,13 @@ class CheckoutSessionResponse(BaseModel):
 
 
 class VerifySessionRequest(BaseModel):
-    session_id: str = Field(..., min_length=5)
+    session_id: str
 
 
 class VerifySessionResponse(BaseModel):
-    status: str
+    order_status: str
+    payment_status: str
     order_id: int
     order_code: str
     total_amount: Decimal
-    email_sent: bool
+    email_sent: bool = False
