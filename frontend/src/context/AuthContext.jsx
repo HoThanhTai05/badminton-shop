@@ -5,10 +5,10 @@ import { authAPI, userAPI } from "../services/api";
 const AuthContext = createContext(null);
 
 export function AuthProvider({ children }) {
-  const [token, setToken] = useState(() => localStorage.getItem("atelier_token"));
+  const [token, setToken] = useState(() => localStorage.getItem("smashpro_token"));
   const [user, setUser] = useState(() => {
     try {
-      const raw = localStorage.getItem("atelier_user");
+      const raw = localStorage.getItem("smashpro_user");
       return raw ? JSON.parse(raw) : null;
     } catch {
       return null;
@@ -18,30 +18,30 @@ export function AuthProvider({ children }) {
 
   const persistAuth = useCallback((nextToken, nextUser) => {
     if (nextToken) {
-      localStorage.setItem("atelier_token", nextToken);
+      localStorage.setItem("smashpro_token", nextToken);
       setToken(nextToken);
     } else {
-      localStorage.removeItem("atelier_token");
+      localStorage.removeItem("smashpro_token");
       setToken(null);
     }
 
     if (nextUser) {
-      localStorage.setItem("atelier_user", JSON.stringify(nextUser));
+      localStorage.setItem("smashpro_user", JSON.stringify(nextUser));
       setUser(nextUser);
     } else {
-      localStorage.removeItem("atelier_user");
+      localStorage.removeItem("smashpro_user");
       setUser(null);
     }
   }, []);
 
   const refreshProfile = useCallback(async () => {
-    if (!localStorage.getItem("atelier_token")) {
+    if (!localStorage.getItem("smashpro_token")) {
       setLoading(false);
       return null;
     }
     try {
       const { data } = await userAPI.getMe();
-      localStorage.setItem("atelier_user", JSON.stringify(data));
+      localStorage.setItem("smashpro_user", JSON.stringify(data));
       setUser(data);
       return data;
     } catch {
@@ -70,12 +70,12 @@ export function AuthProvider({ children }) {
   const register = async (payload) => {
     const { data } = await authAPI.register(payload);
     persistAuth(data.access_token, data.user);
-    toast.success("Đăng ký thành công! Email chào mừng đang được gửi tới bạn.");
+    toast.success("Đăng ký thành công! Vui lòng kiểm tra email để xác thực tài khoản.");
     return data.user;
   };
 
   const handleOAuthToken = async (oauthJwt) => {
-    localStorage.setItem("atelier_token", oauthJwt);
+    localStorage.setItem("smashpro_token", oauthJwt);
     setToken(oauthJwt);
     const profile = await refreshProfile();
     if (profile) {
@@ -86,7 +86,7 @@ export function AuthProvider({ children }) {
 
   const logout = () => {
     persistAuth(null, null);
-    toast.success("Đã đăng xuất khỏi Atelier Noir.");
+    toast.success("Đã đăng xuất khỏi SmashPro.");
   };
 
   return (

@@ -11,6 +11,8 @@ import HomePage from "./pages/HomePage";
 import ShopPage from "./pages/ShopPage";
 import ProductDetailPage from "./pages/ProductDetailPage";
 import AuthPage from "./pages/AuthPage";
+import VerifyEmailPage from "./pages/VerifyEmailPage";
+import ResetPasswordPage from "./pages/ResetPasswordPage";
 import OAuthCallbackPage from "./pages/OAuthCallbackPage";
 import CheckoutPage from "./pages/CheckoutPage";
 import PaymentSuccessPage from "./pages/PaymentSuccessPage";
@@ -27,6 +29,8 @@ function AnimatedRoutes() {
         <Route path="/shop" element={<ShopPage />} />
         <Route path="/product/:slug" element={<ProductDetailPage />} />
         <Route path="/auth" element={<AuthPage />} />
+        <Route path="/verify-email" element={<VerifyEmailPage />} />
+        <Route path="/reset-password" element={<ResetPasswordPage />} />
         <Route path="/oauth-callback" element={<OAuthCallbackPage />} />
         <Route path="/checkout" element={<CheckoutPage />} />
         <Route path="/payment/success" element={<PaymentSuccessPage />} />
@@ -43,7 +47,7 @@ export default function App() {
     <BrowserRouter>
       <AuthProvider>
         <CartProvider>
-          <div className="flex min-h-screen flex-col bg-cream text-noir">
+          <div className="flex min-h-screen flex-col bg-slate-50 text-navy">
             <Navbar />
             <main className="flex-1">
               <AnimatedRoutes />
@@ -56,9 +60,9 @@ export default function App() {
             position="top-right"
             toastOptions={{
               style: {
-                background: "#0F0F0F",
-                color: "#FAF9F6",
-                border: "1px solid rgba(212, 175, 55, 0.35)",
+                background: "#0A0F1E",
+                color: "#F8FAFC",
+                border: "1px solid rgba(163, 230, 53, 0.45)",
                 fontSize: "13px",
               },
             }}

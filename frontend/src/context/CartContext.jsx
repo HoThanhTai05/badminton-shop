@@ -28,14 +28,18 @@ export function CartProvider({ children }) {
     fetchCart();
   }, [fetchCart]);
 
-  const addToCart = async (productId, quantity = 1, openDrawer = true) => {
+  const addToCart = async (variantId, quantity = 1, openDrawer = true) => {
     if (!isAuthenticated) {
       toast.error("Vui lòng đăng nhập để thêm sản phẩm vào giỏ hàng.");
       return false;
     }
+    if (!variantId) {
+      toast.error("Vui lòng chọn phân loại sản phẩm (trọng lượng/size).");
+      return false;
+    }
     setBusy(true);
     try {
-      const { data } = await cartAPI.add(productId, quantity);
+      const { data } = await cartAPI.add(variantId, quantity);
       setCart(data);
       toast.success("Đã thêm vào giỏ hàng!");
       if (openDrawer) setDrawerOpen(true);
