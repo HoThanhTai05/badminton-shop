@@ -123,7 +123,7 @@ export default function HomePage() {
           <div className="hidden lg:col-span-5 lg:block">
             <div className="relative rounded-3xl border border-white/10 bg-navy-card/80 p-5 shadow-2xl backdrop-blur-md">
               <img
-                src="https://images.unsplash.com/photo-1613918431703-aa50889e3be8?auto=format&fit=crop&w=900&q=80"
+                src="/images/hero-racket.png"
                 alt="Badminton Pro Gear"
                 className="aspect-[4/3] w-full rounded-2xl object-cover"
               />
