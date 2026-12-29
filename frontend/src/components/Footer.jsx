@@ -1,57 +1,108 @@
 import { Link } from "react-router-dom";
+import { Zap, ShieldCheck, Truck, Award, Phone, Mail, MapPin } from "lucide-react";
 
 export default function Footer() {
   return (
-    <footer className="mt-24 border-t border-gold/20 bg-noir text-cream">
-      <div className="mx-auto grid max-w-7xl grid-cols-1 gap-10 px-6 py-16 md:grid-cols-4">
-        <div className="md:col-span-2">
-          <p className="font-serif text-2xl font-bold tracking-[0.25em] text-gold">
-            ATELIER NOIR
-          </p>
-          <p className="mt-4 max-w-md text-sm leading-relaxed text-cream/70">
-            Nghệ thuật chế tác phụ kiện da thật và mũ thủ công theo tinh thần tối giản đương đại.
-            Mỗi thiết kế là sự giao hòa giữa chất liệu tuyển chọn và đường hoàn thiện tỉ mỉ.
-          </p>
+    <footer className="no-print border-t border-white/10 bg-navy text-slate-300">
+      <div className="mx-auto max-w-7xl px-4 py-14 sm:px-6 lg:px-8">
+        <div className="grid gap-10 md:grid-cols-2 lg:grid-cols-4">
+          {/* Brand */}
+          <div>
+            <Link to="/" className="inline-flex items-center gap-2.5">
+              <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-neon text-navy">
+                <Zap className="h-5 w-5 fill-navy" />
+              </div>
+              <span className="font-display text-2xl font-extrabold tracking-wider text-white">
+                SMASH<span className="text-neon">PRO</span>
+              </span>
+            </Link>
+            <p className="mt-4 text-sm leading-relaxed text-slate-400">
+              Hệ thống bán lẻ dụng cụ cầu lông chính hãng hàng đầu Việt Nam — Yonex, Li-Ning,
+              Victor, Mizuno. Đan vợt chuẩn kỹ thuật số & tư vấn AI 24/7.
+            </p>
+          </div>
+
+          {/* Categories */}
+          <div>
+            <h4 className="font-display text-lg font-bold uppercase tracking-wider text-white">
+              Danh mục sản phẩm
+            </h4>
+            <ul className="mt-4 space-y-2.5 text-sm">
+              <li>
+                <Link to="/shop?category=vot-cau-long" className="hover:text-neon transition">
+                  Vợt cầu lông chính hãng
+                </Link>
+              </li>
+              <li>
+                <Link to="/shop?category=giay-cau-long" className="hover:text-neon transition">
+                  Giày cầu lông thi đấu
+                </Link>
+              </li>
+              <li>
+                <Link to="/shop?category=qua-cau-long" className="hover:text-neon transition">
+                  Quả cầu lông vũ BWF
+                </Link>
+              </li>
+              <li>
+                <Link to="/shop?category=balo-tui-vot" className="hover:text-neon transition">
+                  Balo & Túi đựng vợt
+                </Link>
+              </li>
+              <li>
+                <Link to="/shop?category=phu-kien" className="hover:text-neon transition">
+                  Cước đan vợt & Quấn cán
+                </Link>
+              </li>
+            </ul>
+          </div>
+
+          {/* Guarantees */}
+          <div>
+            <h4 className="font-display text-lg font-bold uppercase tracking-wider text-white">
+              Cam kết SmashPro
+            </h4>
+            <ul className="mt-4 space-y-3 text-sm text-slate-400">
+              <li className="flex items-start gap-2.5">
+                <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-neon" />
+                <span>100% chính hãng, tem chống giả & bảo hành điện tử</span>
+              </li>
+              <li className="flex items-start gap-2.5">
+                <Truck className="mt-0.5 h-4 w-4 shrink-0 text-neon" />
+                <span>Miễn phí vận chuyển toàn quốc đơn từ 1.500.000₫</span>
+              </li>
+              <li className="flex items-start gap-2.5">
+                <Award className="mt-0.5 h-4 w-4 shrink-0 text-neon" />
+                <span>Đan vợt máy điện tử Yonex chuẩn xác từng 0.5kg</span>
+              </li>
+            </ul>
+          </div>
+
+          {/* Contact */}
+          <div>
+            <h4 className="font-display text-lg font-bold uppercase tracking-wider text-white">
+              Liên hệ Showroom
+            </h4>
+            <ul className="mt-4 space-y-3 text-sm text-slate-400">
+              <li className="flex items-start gap-2.5">
+                <MapPin className="mt-0.5 h-4 w-4 shrink-0 text-neon" />
+                <span>88 Nguyễn Thị Minh Khai, Quận 1, TP. Hồ Chí Minh</span>
+              </li>
+              <li className="flex items-center gap-2.5">
+                <Phone className="h-4 w-4 shrink-0 text-neon" />
+                <span>1900 8866 (08:00 – 21:30)</span>
+              </li>
+              <li className="flex items-center gap-2.5">
+                <Mail className="h-4 w-4 shrink-0 text-neon" />
+                <span>support@badminton.vn</span>
+              </li>
+            </ul>
+          </div>
         </div>
 
-        <div>
-          <h4 className="text-xs font-semibold tracking-[0.2em] text-gold uppercase">
-            Danh mục
-          </h4>
-          <ul className="mt-4 space-y-2.5 text-sm text-cream/75">
-            <li>
-              <Link to="/shop?category=mu-non" className="hover:text-gold">
-                Mũ (Nón) Thủ Công
-              </Link>
-            </li>
-            <li>
-              <Link to="/shop?category=vi-da" className="hover:text-gold">
-                Ví Da Bò Ý Full-grain
-              </Link>
-            </li>
-            <li>
-              <Link to="/shop?category=nit-that-lung" className="hover:text-gold">
-                Nịt (Thắt Lưng) Nguyên Tấm
-              </Link>
-            </li>
-          </ul>
+        <div className="mt-12 flex flex-col items-center justify-between gap-4 border-t border-white/10 pt-6 text-xs text-slate-500 sm:flex-row">
+          <p>© {new Date().getFullYear()} SMASHPRO BADMINTON. All rights reserved.</p>
+          <p>FastAPI + ReactJS + MySQL • Thanh toán Stripe &amp; COD</p>
         </div>
-
-        <div>
-          <h4 className="text-xs font-semibold tracking-[0.2em] text-gold uppercase">
-            Dịch vụ khách hàng
-          </h4>
-          <ul className="mt-4 space-y-2.5 text-sm text-cream/75">
-            <li>Bảo hành da thật 24 tháng</li>
-            <li>Đóng gói hộp quà cao cấp</li>
-            <li>Thanh toán an toàn qua Stripe</li>
-            <li>128 Đồng Khởi, Quận 1, TP.HCM</li>
-          </ul>
-        </div>
-      </div>
-
-      <div className="border-t border-white/10 py-6 text-center text-xs text-cream/50">
-        © {new Date().getFullYear()} ATELIER NOIR. All rights reserved.
       </div>
     </footer>
   );

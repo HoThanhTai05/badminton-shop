@@ -1,57 +1,68 @@
 import { useState } from "react";
 import { Link, NavLink, useNavigate } from "react-router-dom";
-import { motion, AnimatePresence } from "framer-motion";
 import {
   ShoppingBag,
   User,
-  ShieldCheck,
   LogOut,
+  ShieldCheck,
   Menu,
   X,
   Search,
+  Zap,
 } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
 import { useCart } from "../context/CartContext";
+
+const NAV_LINKS = [
+  { to: "/shop", label: "Tất cả" },
+  { to: "/shop?category=vot-cau-long", label: "Vợt cầu lông" },
+  { to: "/shop?category=giay-cau-long", label: "Giày cầu lông" },
+  { to: "/shop?category=qua-cau-long", label: "Quả cầu" },
+  { to: "/shop?category=balo-tui-vot", label: "Balo & Túi" },
+  { to: "/shop?category=phu-kien", label: "Phụ kiện" },
+];
 
 export default function Navbar() {
   const { user, isAuthenticated, isAdmin, logout } = useAuth();
   const { cart, setDrawerOpen } = useCart();
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [searchText, setSearchText] = useState("");
   const navigate = useNavigate();
 
-  const navItems = [
-    { label: "Trang chủ", to: "/" },
-    { label: "Bộ sưu tập", to: "/shop" },
-    { label: "Mũ (Nón)", to: "/shop?category=mu-non" },
-    { label: "Ví da", to: "/shop?category=vi-da" },
-    { label: "Nịt (Thắt lưng)", to: "/shop?category=nit-that-lung" },
-  ];
-
-  const handleLogout = () => {
-    logout();
-    navigate("/");
+  const handleSearch = (e) => {
+    e.preventDefault();
+    const q = searchText.trim();
+    setSearchOpen(false);
+    setMobileOpen(false);
+    navigate(q ? `/shop?q=${encodeURIComponent(q)}` : "/shop");
   };
 
   return (
-    <header className="sticky top-0 z-40 border-b border-noir/10 bg-cream/85 backdrop-blur-md">
-      <div className="mx-auto flex h-20 max-w-7xl items-center justify-between px-4 sm:px-6 lg:px-8">
-        {/* Brand */}
-        <Link to="/" className="group flex flex-col">
-          <span className="font-serif text-xl font-bold tracking-[0.25em] text-noir transition-colors group-hover:text-leather sm:text-2xl">
-            ATELIER NOIR
-          </span>
-          <span className="text-[10px] tracking-[0.3em] text-leather/80 uppercase">
-            Luxury Leather &amp; Hats
-          </span>
+    <header className="no-print sticky top-0 z-40 border-b border-white/10 bg-navy/95 text-white backdrop-blur-md">
+      <div className="mx-auto flex h-16 max-w-7xl items-center justify-between px-4 sm:px-6 lg:px-8">
+        {/* Logo */}
+        <Link to="/" className="flex items-center gap-2.5 group">
+          <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-neon text-navy shadow-neon transition-transform group-hover:scale-105">
+            <Zap className="h-5 w-5 fill-navy" />
+          </div>
+          <div className="leading-none">
+            <span className="font-display text-2xl font-extrabold tracking-wider text-white">
+              SMASH<span className="text-neon">PRO</span>
+            </span>
+            <span className="block text-[9px] font-semibold uppercase tracking-[0.25em] text-slate-400">
+              Badminton Gear
+            </span>
+          </div>
         </Link>
 
         {/* Desktop Nav */}
-        <nav className="hidden items-center gap-7 lg:flex">
-          {navItems.map((item) => (
+        <nav className="hidden items-center gap-6 lg:flex">
+          {NAV_LINKS.map((item) => (
             <NavLink
               key={item.to}
               to={item.to}
-              className="text-sm font-medium tracking-wide text-noir/80 transition-colors hover:text-leather"
+              className="text-xs font-semibold uppercase tracking-wider text-slate-300 transition hover:text-neon"
             >
               {item.label}
             </NavLink>
@@ -60,142 +71,154 @@ export default function Navbar() {
 
         {/* Actions */}
         <div className="flex items-center gap-2 sm:gap-3">
-          <motion.button
-            whileTap={{ scale: 0.92 }}
-            onClick={() => navigate("/shop")}
-            aria-label="Tìm kiếm"
-            className="rounded-full p-2.5 text-noir/80 transition-colors hover:bg-noir/5 hover:text-noir"
+          <button
+            onClick={() => setSearchOpen((s) => !s)}
+            className="rounded-lg p-2 text-slate-300 transition hover:bg-white/10 hover:text-neon"
+            title="Tìm kiếm sản phẩm"
           >
             <Search className="h-5 w-5" />
-          </motion.button>
+          </button>
 
-          {isAdmin && (
-            <motion.button
-              whileTap={{ scale: 0.94 }}
-              onClick={() => navigate("/admin")}
-              className="hidden items-center gap-1.5 rounded-full border border-gold/50 bg-noir px-3.5 py-1.5 text-xs font-semibold tracking-wider text-gold transition hover:bg-noir-soft sm:flex"
-            >
-              <ShieldCheck className="h-4 w-4" />
-              ADMIN
-            </motion.button>
-          )}
+          <button
+            onClick={() => setDrawerOpen(true)}
+            className="relative rounded-lg p-2 text-slate-300 transition hover:bg-white/10 hover:text-neon"
+            title="Giỏ hàng"
+          >
+            <ShoppingBag className="h-5 w-5" />
+            {cart.total_items > 0 && (
+              <span className="absolute -right-0.5 -top-0.5 flex h-5 min-w-[20px] items-center justify-center rounded-full bg-neon px-1 text-[10px] font-extrabold text-navy">
+                {cart.total_items}
+              </span>
+            )}
+          </button>
 
           {isAuthenticated ? (
-            <div className="hidden items-center gap-1.5 sm:flex">
-              <motion.button
-                whileTap={{ scale: 0.94 }}
-                onClick={() => navigate("/profile")}
-                className="flex items-center gap-2 rounded-full border border-noir/10 bg-white px-3.5 py-1.5 text-xs font-medium text-noir transition hover:border-leather"
+            <div className="hidden items-center gap-2 sm:flex">
+              {isAdmin && (
+                <Link
+                  to="/admin"
+                  className="flex items-center gap-1.5 rounded-lg bg-neon/15 px-3 py-1.5 text-xs font-bold text-neon ring-1 ring-neon/30 transition hover:bg-neon hover:text-navy"
+                >
+                  <ShieldCheck className="h-4 w-4" />
+                  Admin
+                </Link>
+              )}
+              <Link
+                to="/profile"
+                className="flex items-center gap-2 rounded-lg bg-white/5 px-3 py-1.5 text-xs font-semibold text-white ring-1 ring-white/10 transition hover:bg-white/10"
               >
-                <User className="h-4 w-4 text-leather" />
-                <span className="max-w-[100px] truncate">
+                <User className="h-4 w-4 text-neon" />
+                <span className="max-w-[110px] truncate">
                   {user?.full_name || user?.username}
                 </span>
-              </motion.button>
-              <motion.button
-                whileTap={{ scale: 0.92 }}
-                onClick={handleLogout}
+              </Link>
+              <button
+                onClick={() => {
+                  logout();
+                  navigate("/");
+                }}
+                className="rounded-lg p-2 text-slate-400 transition hover:bg-white/10 hover:text-sport"
                 title="Đăng xuất"
-                className="rounded-full p-2 text-noir/70 transition hover:bg-rose-50 hover:text-rose-600"
               >
                 <LogOut className="h-4 w-4" />
-              </motion.button>
+              </button>
             </div>
           ) : (
-            <motion.button
-              whileTap={{ scale: 0.95 }}
-              onClick={() => navigate("/auth")}
-              className="hidden rounded-full border border-noir bg-noir px-4 py-2 text-xs font-semibold tracking-wider text-cream transition hover:border-gold hover:text-gold sm:inline-flex"
+            <Link
+              to="/auth"
+              className="hidden rounded-lg bg-neon px-4 py-2 text-xs font-extrabold uppercase tracking-wider text-navy transition hover:bg-neon-dark sm:inline-flex"
             >
-              ĐĂNG NHẬP
-            </motion.button>
+              Đăng nhập
+            </Link>
           )}
 
-          {/* Cart Trigger */}
-          <motion.button
-            whileTap={{ scale: 0.92 }}
-            onClick={() => setDrawerOpen(true)}
-            className="relative flex items-center gap-1.5 rounded-full bg-noir px-3.5 py-2 text-cream transition hover:bg-leather"
-            aria-label="Mở giỏ hàng"
-          >
-            <ShoppingBag className="h-4 w-4 text-gold" />
-            <span className="text-xs font-semibold">{cart.total_items || 0}</span>
-          </motion.button>
-
-          {/* Mobile Menu Toggle */}
           <button
-            onClick={() => setMobileOpen((v) => !v)}
-            className="rounded-lg p-2 text-noir lg:hidden"
-            aria-label="Menu"
+            onClick={() => setMobileOpen((o) => !o)}
+            className="rounded-lg p-2 text-slate-300 hover:bg-white/10 lg:hidden"
           >
-            {mobileOpen ? <X className="h-6 w-6" /> : <Menu className="h-6 w-6" />}
+            {mobileOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
           </button>
         </div>
       </div>
 
-      {/* Mobile Drawer */}
-      <AnimatePresence>
-        {mobileOpen && (
-          <motion.div
-            initial={{ height: 0, opacity: 0 }}
-            animate={{ height: "auto", opacity: 1 }}
-            exit={{ height: 0, opacity: 0 }}
-            className="overflow-hidden border-t border-noir/10 bg-cream lg:hidden"
-          >
-            <div className="flex flex-col space-y-3 px-6 py-5">
-              {navItems.map((item) => (
-                <Link
-                  key={item.to}
-                  to={item.to}
-                  onClick={() => setMobileOpen(false)}
-                  className="text-sm font-medium text-noir/90 hover:text-leather"
-                >
-                  {item.label}
-                </Link>
-              ))}
-              <div className="flex flex-wrap gap-2 border-t border-noir/10 pt-4">
+      {/* Expandable Search Bar */}
+      {searchOpen && (
+        <div className="border-t border-white/10 bg-navy-soft px-4 py-3">
+          <form onSubmit={handleSearch} className="mx-auto flex max-w-2xl gap-2">
+            <input
+              type="text"
+              autoFocus
+              value={searchText}
+              onChange={(e) => setSearchText(e.target.value)}
+              placeholder="Tìm vợt Yonex Astrox, giày 65Z3, cước Exbolt 65..."
+              className="flex-1 rounded-lg border border-white/15 bg-navy px-4 py-2 text-sm text-white placeholder-slate-400 focus:border-neon focus:outline-none"
+            />
+            <button
+              type="submit"
+              className="rounded-lg bg-neon px-5 py-2 text-xs font-extrabold uppercase tracking-wider text-navy hover:bg-neon-dark"
+            >
+              Tìm kiếm
+            </button>
+          </form>
+        </div>
+      )}
+
+      {/* Mobile Menu */}
+      {mobileOpen && (
+        <div className="border-t border-white/10 bg-navy-soft px-4 pb-5 pt-3 lg:hidden">
+          <div className="flex flex-col gap-2">
+            {NAV_LINKS.map((item) => (
+              <Link
+                key={item.to}
+                to={item.to}
+                onClick={() => setMobileOpen(false)}
+                className="rounded-lg px-3 py-2 text-sm font-semibold text-slate-200 hover:bg-white/5 hover:text-neon"
+              >
+                {item.label}
+              </Link>
+            ))}
+            <hr className="my-2 border-white/10" />
+            {isAuthenticated ? (
+              <>
                 {isAdmin && (
                   <Link
                     to="/admin"
                     onClick={() => setMobileOpen(false)}
-                    className="rounded-full bg-noir px-4 py-2 text-xs font-semibold text-gold"
+                    className="rounded-lg bg-neon/15 px-3 py-2 text-sm font-bold text-neon"
                   >
-                    Admin Dashboard
+                    Trang Quản Trị Admin
                   </Link>
                 )}
-                {isAuthenticated ? (
-                  <>
-                    <Link
-                      to="/profile"
-                      onClick={() => setMobileOpen(false)}
-                      className="rounded-full border border-noir/20 px-4 py-2 text-xs font-medium text-noir"
-                    >
-                      Tài khoản &amp; Đơn hàng
-                    </Link>
-                    <button
-                      onClick={() => {
-                        setMobileOpen(false);
-                        handleLogout();
-                      }}
-                      className="rounded-full border border-rose-200 px-4 py-2 text-xs font-medium text-rose-600"
-                    >
-                      Đăng xuất
-                    </button>
-                  </>
-                ) : (
-                  <Link
-                    to="/auth"
-                    onClick={() => setMobileOpen(false)}
-                    className="rounded-full bg-noir px-5 py-2 text-xs font-semibold text-gold"
-                  >
-                    Đăng nhập / Đăng ký
-                  </Link>
-                )}
-              </div>
-            </div>
-          </motion.div>
-        )}
-      </AnimatePresence>
+                <Link
+                  to="/profile"
+                  onClick={() => setMobileOpen(false)}
+                  className="rounded-lg px-3 py-2 text-sm font-semibold text-white hover:bg-white/5"
+                >
+                  Hồ sơ & Đơn hàng ({user?.username})
+                </Link>
+                <button
+                  onClick={() => {
+                    setMobileOpen(false);
+                    logout();
+                    navigate("/");
+                  }}
+                  className="rounded-lg px-3 py-2 text-left text-sm font-semibold text-sport hover:bg-white/5"
+                >
+                  Đăng xuất
+                </button>
+              </>
+            ) : (
+              <Link
+                to="/auth"
+                onClick={() => setMobileOpen(false)}
+                className="rounded-lg bg-neon px-4 py-2.5 text-center text-sm font-extrabold text-navy"
+              >
+                Đăng nhập / Đăng ký
+              </Link>
+            )}
+          </div>
+        </div>
+      )}
     </header>
   );
 }

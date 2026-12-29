@@ -1,95 +1,124 @@
 import { Link } from "react-router-dom";
-import { motion } from "framer-motion";
-import { ShoppingBag, Sparkles } from "lucide-react";
+import { Star, ShoppingBag, Flame, AlertTriangle } from "lucide-react";
 import { formatVND, resolveImageUrl } from "../utils/format";
 import { useCart } from "../context/CartContext";
 
-export default function ProductCard({ product, index = 0 }) {
+export default function ProductCard({ product }) {
   const { addToCart, busy } = useCart();
 
-  const hasDiscount =
-    product.original_price && Number(product.original_price) > Number(product.price);
-  const outOfStock = product.stock <= 0;
+  const activeVariants = (product.variants || []).filter((v) => v.is_active);
+  const firstInStock = activeVariants.find((v) => v.stock > 0);
+  const isOutOfStock = product.total_stock <= 0;
+  const isLowStock = product.total_stock > 0 && product.total_stock <= 5;
+  const hasRange = Number(product.max_price) > Number(product.min_price);
+
+  const handleQuickAdd = async (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    if (!firstInStock) return;
+    await addToCart(firstInStock.id, 1, true);
+  };
 
   return (
-    <motion.article
-      initial={{ opacity: 0, y: 28 }}
-      whileInView={{ opacity: 1, y: 0 }}
-      viewport={{ once: true, amount: 0.15 }}
-      transition={{ duration: 0.5, delay: (index % 3) * 0.08, ease: [0.22, 1, 0.36, 1] }}
-      className="group relative flex flex-col overflow-hidden rounded-2xl border border-noir/8 bg-white shadow-sm transition-shadow duration-500 hover:shadow-luxury"
-    >
-      {/* Image Container with Smooth Scale & Slide-up Quick Add */}
-      <div className="relative aspect-[4/5] overflow-hidden bg-cream-warm">
-        <Link to={`/product/${product.slug}`} className="block h-full w-full">
-          <img
-            src={resolveImageUrl(product.image_url)}
-            alt={product.name}
-            loading="lazy"
-            className="h-full w-full object-cover transition-transform duration-700 ease-out group-hover:scale-110"
-          />
-        </Link>
+    <div className="group flex flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white transition-all duration-300 hover:-translate-y-1 hover:border-navy/30 hover:shadow-sport">
+      <Link to={`/product/${product.slug}`} className="relative block aspect-[4/3] overflow-hidden bg-slate-100">
+        <img
+          src={resolveImageUrl(product.thumbnail_url)}
+          alt={product.name}
+          className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-105"
+          loading="lazy"
+        />
 
-        {/* Badges */}
-        <div className="pointer-events-none absolute left-3 top-3 flex flex-col gap-1.5">
-          {product.is_featured && (
-            <span className="inline-flex items-center gap-1 rounded-full bg-noir/85 px-2.5 py-1 text-[10px] font-semibold tracking-wider text-gold backdrop-blur-sm uppercase">
-              <Sparkles className="h-3 w-3" /> Signature
+        {/* Top badges */}
+        <div className="absolute left-3 top-3 flex flex-wrap gap-1.5">
+          {product.brand?.name && (
+            <span className="rounded-md bg-navy/90 px-2.5 py-1 text-[10px] font-extrabold uppercase tracking-wider text-neon backdrop-blur-sm">
+              {product.brand.name}
             </span>
           )}
-          {hasDiscount && (
-            <span className="inline-flex w-fit rounded-full bg-leather px-2.5 py-1 text-[10px] font-semibold tracking-wider text-cream uppercase">
-              Ưu đãi
-            </span>
-          )}
-          {outOfStock && (
-            <span className="inline-flex w-fit rounded-full bg-rose-600 px-2.5 py-1 text-[10px] font-semibold text-white uppercase">
+          {isOutOfStock ? (
+            <span className="rounded-md bg-rose-600 px-2 py-1 text-[10px] font-bold uppercase text-white">
               Hết hàng
             </span>
-          )}
-        </div>
-
-        {/* Slide-up Quick Add Button */}
-        <div className="absolute inset-x-3 bottom-3 translate-y-4 opacity-0 transition-all duration-300 ease-out group-hover:translate-y-0 group-hover:opacity-100">
-          <motion.button
-            whileTap={{ scale: 0.95 }}
-            disabled={busy || outOfStock}
-            onClick={() => addToCart(product.id, 1, true)}
-            className="flex w-full items-center justify-center gap-2 rounded-xl bg-noir/92 py-3 text-xs font-semibold tracking-wider text-gold shadow-lg backdrop-blur-md transition hover:bg-noir disabled:cursor-not-allowed disabled:opacity-50"
-          >
-            <ShoppingBag className="h-4 w-4" />
-            {outOfStock ? "TẠM HẾT HÀNG" : "THÊM NHANH VÀO GIỎ"}
-          </motion.button>
-        </div>
-      </div>
-
-      {/* Info */}
-      <div className="flex flex-1 flex-col justify-between p-4 sm:p-5">
-        <div>
-          <p className="text-[11px] font-semibold tracking-[0.18em] text-leather uppercase">
-            {product.category?.name || "Phụ kiện"}
-          </p>
-          <Link to={`/product/${product.slug}`}>
-            <h3 className="mt-1.5 line-clamp-2 font-serif text-lg font-semibold leading-snug text-noir transition-colors group-hover:text-leather">
-              {product.name}
-            </h3>
-          </Link>
-          <p className="mt-1 line-clamp-1 text-xs text-noir/55">
-            {product.material} • {product.color}
-          </p>
-        </div>
-
-        <div className="mt-4 flex items-baseline gap-2.5 border-t border-noir/5 pt-3">
-          <span className="text-base font-bold text-noir">
-            {formatVND(product.price)}
-          </span>
-          {hasDiscount && (
-            <span className="text-xs text-noir/40 line-through">
-              {formatVND(product.original_price)}
+          ) : isLowStock ? (
+            <span className="inline-flex items-center gap-1 rounded-md bg-amber-500 px-2 py-1 text-[10px] font-bold uppercase text-navy">
+              <AlertTriangle className="h-3 w-3" /> Sắp hết
             </span>
-          )}
+          ) : null}
+        </div>
+
+        {/* Variants count badge */}
+        {activeVariants.length > 1 && (
+          <span className="absolute bottom-3 left-3 rounded-full bg-white/90 px-2.5 py-0.5 text-[11px] font-semibold text-navy shadow-sm backdrop-blur-sm">
+            {activeVariants.length} tùy chọn
+          </span>
+        )}
+      </Link>
+
+      <div className="flex flex-1 flex-col p-4">
+        <div className="flex items-center justify-between text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+          <span>{product.category?.name || "Dụng cụ cầu lông"}</span>
+          <span className="inline-flex items-center gap-1 text-amber-500">
+            <Star className="h-3.5 w-3.5 fill-amber-400" />
+            <span className="text-slate-700">
+              {product.avg_rating > 0 ? product.avg_rating.toFixed(1) : "Mới"}
+            </span>
+            {product.review_count > 0 && (
+              <span className="text-slate-400">({product.review_count})</span>
+            )}
+          </span>
+        </div>
+
+        <Link
+          to={`/product/${product.slug}`}
+          className="mt-1.5 line-clamp-2 text-sm font-bold leading-snug text-navy transition group-hover:text-sport"
+        >
+          {product.name}
+        </Link>
+
+        {/* Variant chips preview */}
+        {activeVariants.length > 0 && (
+          <div className="mt-2.5 flex flex-wrap gap-1">
+            {activeVariants.slice(0, 2).map((v) => (
+              <span
+                key={v.id}
+                className="rounded bg-slate-100 px-2 py-0.5 text-[10px] font-medium text-slate-600"
+              >
+                {v.name}
+              </span>
+            ))}
+            {activeVariants.length > 2 && (
+              <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-medium text-slate-500">
+                +{activeVariants.length - 2}
+              </span>
+            )}
+          </div>
+        )}
+
+        <div className="mt-auto flex items-end justify-between gap-2 pt-4">
+          <div>
+            <div className="text-base font-extrabold text-sport">
+              {formatVND(product.min_price)}
+            </div>
+            {hasRange && (
+              <div className="text-[11px] text-slate-400">
+                đến {formatVND(product.max_price)}
+              </div>
+            )}
+          </div>
+
+          <button
+            type="button"
+            disabled={isOutOfStock || busy || !firstInStock}
+            onClick={handleQuickAdd}
+            className="inline-flex items-center gap-1.5 rounded-xl bg-navy px-3 py-2 text-xs font-bold text-neon transition hover:bg-neon hover:text-navy disabled:cursor-not-allowed disabled:bg-slate-200 disabled:text-slate-400"
+            title={firstInStock ? `Thêm nhanh: ${firstInStock.name}` : "Hết hàng"}
+          >
+            <ShoppingBag className="h-3.5 w-3.5" />
+            <span>Thêm</span>
+          </button>
         </div>
       </div>
-    </motion.article>
+    </div>
   );
 }
