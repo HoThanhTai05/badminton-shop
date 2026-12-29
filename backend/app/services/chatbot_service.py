@@ -1,10 +1,12 @@
 import logging
 import re
+import uuid
 from decimal import Decimal
 from typing import Optional
 import httpx
 from sqlalchemy.orm import Session, joinedload
 from app.core.config import settings
+from app.models.chat import ChatConversation, ChatMessage
 from app.models.product import Product
 from app.schemas.chatbot import ChatHistoryItem, ChatbotProductCard, ChatbotResponse
 
@@ -16,7 +18,7 @@ def _format_vnd(amount: Decimal) -> str:
 
 
 def _parse_price_constraints(text: str) -> tuple[Optional[Decimal], Optional[Decimal]]:
-    """Extract Vietnamese price range expressions like 'dưới 2 triệu', 'từ 1tr đến 2.5tr', '1500k'."""
+    """Extract Vietnamese price range expressions like 'dưới 2 triệu', 'từ 1tr đến 3tr', '500k'."""
     t = text.lower().replace(",", ".")
 
     def to_vnd(num_str: str, unit: str) -> Decimal:
@@ -58,146 +60,192 @@ def _parse_price_constraints(text: str) -> tuple[Optional[Decimal], Optional[Dec
 
 def _detect_category_slug(text: str) -> Optional[str]:
     t = text.lower()
-    if any(k in t for k in ["mũ", "mu ", "nón", "non ", "fedora", "lưỡi trai", "cap", "beret"]):
-        return "mu-non"
-    if any(k in t for k in ["ví", "vi ", "bóp", "bop", "cardholder", "đựng thẻ", "bifold"]):
-        return "vi-da"
-    if any(k in t for k in ["nịt", "nit", "thắt lưng", "that lung", "dây lưng", "day lung", "belt"]):
-        return "nit-that-lung"
+    if any(k in t for k in ["vợt", "vot", "racket", "astrox", "axforce", "ryuga", "nanoflare", "3u", "4u", "5u", "thiên công", "phản tạt"]):
+        return "vot-cau-long"
+    if any(k in t for k in ["giày", "giay", "shoe", "65z", "size 39", "size 40", "size 41", "size 42", "size 43"]):
+        return "giay-cau-long"
+    if any(k in t for k in ["quả cầu", "qua cau", "ống cầu", "ong cau", "shuttlecock", "lông vũ", "long vu", "cầu lông"]):
+        if "vợt" not in t and "giày" not in t and "túi" not in t and "balo" not in t:
+            if any(k in t for k in ["quả cầu", "qua cau", "ống cầu", "ong cau", "lông vũ", "as-50", "shuttle"]):
+                return "qua-cau-long"
+    if any(k in t for k in ["balo", "túi", "tui", "bao vợt", "bao vot", "bag"]):
+        return "balo-tui-vot"
+    if any(k in t for k in ["cước", "cuoc", "quấn cán", "quan can", "grip", "bg65", "exbolt", "phụ kiện", "phu kien", "đan vợt"]):
+        return "phu-kien"
     return None
 
 
+def _detect_brand_name(text: str) -> Optional[str]:
+    t = text.lower()
+    for b in ["yonex", "li-ning", "lining", "victor", "mizuno"]:
+        if b in t:
+            return "li-ning" if b == "lining" else b
+    return None
+
+
+def _product_price_stock(p: Product) -> tuple[Decimal, int, Optional[str]]:
+    active_variants = [v for v in p.variants if v.is_active]
+    if not active_variants:
+        return Decimal("0"), 0, None
+    min_price = min(Decimal(v.price) for v in active_variants)
+    total_stock = sum(v.stock for v in active_variants)
+    in_stock = [v for v in active_variants if v.stock > 0]
+    sample_variant = in_stock[0].name if in_stock else active_variants[0].name
+    return min_price, total_stock, sample_variant
+
+
 def _to_card(p: Product) -> ChatbotProductCard:
+    min_price, total_stock, sample_variant = _product_price_stock(p)
+    thumb = p.images[0].image_url if p.images else None
     return ChatbotProductCard(
         id=p.id,
         name=p.name,
         slug=p.slug,
-        category_name=p.category.name if p.category else "Phụ kiện",
-        price=p.price,
-        material=p.material,
-        color=p.color,
-        stock=p.stock,
-        image_url=p.image_url,
+        category_name=p.category.name if p.category else "Dụng cụ cầu lông",
+        brand_name=p.brand.name if p.brand else "",
+        min_price=min_price,
+        total_stock=total_stock,
+        image_url=thumb,
+        sample_variant=sample_variant,
     )
 
 
 def _select_relevant_products(db: Session, message: str, limit: int = 3) -> list[Product]:
-    query = (
+    all_products = (
         db.query(Product)
-        .options(joinedload(Product.category))
-        .filter(Product.is_active.is_(True), Product.stock > 0)
+        .options(
+            joinedload(Product.category),
+            joinedload(Product.brand),
+            joinedload(Product.variants),
+            joinedload(Product.images),
+        )
+        .filter(Product.is_active.is_(True))
+        .all()
     )
 
     cat_slug = _detect_category_slug(message)
+    brand_kw = _detect_brand_name(message)
     min_price, max_price = _parse_price_constraints(message)
     t = message.lower()
 
-    all_products = query.all()
-    scored: list[tuple[int, Product]] = []
+    scored: list[tuple[int, Decimal, Product]] = []
 
     for p in all_products:
+        p_min_price, p_stock, _ = _product_price_stock(p)
+        if p_stock <= 0 or p_min_price <= 0:
+            continue
+
         score = 0
         if cat_slug:
             if p.category and p.category.slug == cat_slug:
+                score += 12
+            else:
+                continue
+
+        if brand_kw:
+            if p.brand and brand_kw in p.brand.name.lower():
                 score += 10
             else:
                 continue
 
-        if min_price is not None and p.price < min_price:
+        if min_price is not None and p_min_price < min_price:
             continue
-        if max_price is not None and p.price > max_price:
+        if max_price is not None and p_min_price > max_price:
             continue
 
-        haystack = f"{p.name} {p.description} {p.material} {p.color}".lower()
-        for kw in ["da thật", "da bò", "da bê", "da lộn", "len", "cashmere", "saffiano", "veg-tan", "epsom"]:
+        variant_text = " ".join(v.name for v in p.variants)
+        haystack = f"{p.name} {p.description or ''} {p.brand.name if p.brand else ''} {variant_text}".lower()
+
+        for kw in ["3u", "4u", "5u", "tấn công", "thiên công", "smash", "toàn diện", "phản tạt", "nhẹ", "người mới", "chuyên nghiệp", "êm", "bám sân"]:
             if kw in t and kw in haystack:
                 score += 5
-        for kw in ["đen", "nâu", "vàng", "xám"]:
-            if kw in t and kw in haystack:
-                score += 3
-        if any(k in t for k in ["công sở", "suit", "vest", "lịch lãm", "tiệc"]):
-            if any(k in haystack for k in ["vest", "suit", "công sở", "saffiano", "đảo mặt", "bê pháp", "epsom"]):
-                score += 4
-        if p.is_featured:
-            score += 1
+        if any(k in t for k in ["công", "đập cầu", "nặng đầu"]) and any(k in haystack for k in ["tấn công", "nặng đầu", "astrox", "axforce", "ryuga"]):
+            score += 6
+        if any(k in t for k in ["người mới", "dễ chơi", "nhẹ", "nữ"]) and any(k in haystack for k in ["4u", "5u", "dễ chơi", "linh hoạt", "nanoflare"]):
+            score += 6
 
-        scored.append((score, p))
+        scored.append((score, p_min_price, p))
 
     if not scored:
-        # Fallback: relax price filter if category matched, else return featured items
         fallback = [
             p for p in all_products
-            if (not cat_slug or (p.category and p.category.slug == cat_slug))
+            if _product_price_stock(p)[1] > 0
+            and (not cat_slug or (p.category and p.category.slug == cat_slug))
         ]
-        fallback.sort(key=lambda x: (not x.is_featured, x.price))
+        fallback.sort(key=lambda x: _product_price_stock(x)[0])
         return fallback[:limit]
 
-    if any(k in t for k in ["rẻ", "tiết kiệm", "giá thấp"]):
-        scored.sort(key=lambda pair: (-pair[0], pair[1].price))
-    elif any(k in t for k in ["cao cấp", "đắt", "sang nhất", "xịn"]):
-        scored.sort(key=lambda pair: (-pair[0], -pair[1].price))
+    if any(k in t for k in ["rẻ", "tiết kiệm", "sinh viên", "giá thấp"]):
+        scored.sort(key=lambda item: (-item[0], item[1]))
+    elif any(k in t for k in ["cao cấp", "pro", "chuyên nghiệp", "xịn"]):
+        scored.sort(key=lambda item: (-item[0], -item[1]))
     else:
-        scored.sort(key=lambda pair: (-pair[0], pair[1].price))
+        scored.sort(key=lambda item: (-item[0], item[1]))
 
-    return [p for _, p in scored[:limit]]
+    return [p for _, _, p in scored[:limit]]
 
 
-def _build_smart_db_reply(message: str, products: list[Product]) -> ChatbotResponse:
+def _build_smart_db_reply(session_id: str, message: str, products: list[Product]) -> ChatbotResponse:
     t = message.lower()
     cat_slug = _detect_category_slug(message)
+    brand_kw = _detect_brand_name(message)
     min_price, max_price = _parse_price_constraints(message)
 
     quick_replies = [
-        "Gợi ý ví da thật dưới 2 triệu",
-        "Tư vấn thắt lưng phối với suit",
-        "Xem các mẫu mũ nổi bật",
-        "Phối bộ phụ kiện làm quà tặng",
+        "Tư vấn vợt thiên công 4U",
+        "Gợi ý giày cầu lông Yonex êm chân",
+        "Vợt cho người mới chơi dưới 2 triệu",
+        "Gợi ý cước đan vợt & quấn cán",
     ]
 
-    if any(g in t for g in ["xin chào", "hello", "hi ", "chào shop", "chào bạn"]) and not cat_slug and max_price is None:
+    if any(g in t for g in ["xin chào", "hello", "hi ", "chào shop", "chào bạn"]) and not cat_slug and not brand_kw and max_price is None:
         return ChatbotResponse(
+            session_id=session_id,
             reply=(
-                "Chào bạn đến với **Atelier Noir**! Mình là trợ lý tư vấn phụ kiện da & thời trang cao cấp. "
-                "Bạn đang tìm **Mũ (Nón)**, **Ví da** hay **Nịt (Thắt lưng)**? Hãy cho mình biết tầm giá hoặc phong cách phối đồ để mình lọc mẫu chuẩn nhất từ kho nhé."
+                "Chào bạn đến với **SmashPro Badminton**! 🏸 Mình là trợ lý AI chuyên tư vấn dụng cụ cầu lông. "
+                "Bạn đang tìm **Vợt cầu lông** (3U/4U, công hay toàn diện), **Giày cầu lông**, **Quả cầu**, **Balo** hay **Cước/Quấn cán**? "
+                "Hãy cho mình biết lối đánh và ngân sách để mình đề xuất mẫu chuẩn nhất từ kho nhé!"
             ),
             suggested_products=[_to_card(p) for p in products],
             mode="smart_db",
             quick_replies=quick_replies,
         )
 
-    if any(k in t for k in ["phối đồ", "quà tặng", "combo", "set"]):
-        intro = (
-            "Để phối phụ kiện theo tinh thần tối giản sang trọng của **Atelier Noir**, nguyên tắc vàng là đồng bộ sắc độ da và kim loại khóa "
-            "(ví dụ: thắt lưng da bò nâu Cognac đi cùng ví ngang Veg-Tan, hoặc bộ đen nhám kết hợp khóa vàng đồng). "
-            "Dưới đây là những mẫu đang có sẵn rất dễ phối:"
-        )
-    elif cat_slug or min_price is not None or max_price is not None:
-        criteria = []
-        if cat_slug == "mu-non":
-            criteria.append("dòng **Mũ (Nón)**")
-        elif cat_slug == "vi-da":
-            criteria.append("dòng **Ví da**")
-        elif cat_slug == "nit-that-lung":
-            criteria.append("dòng **Nịt (Thắt lưng)**")
-        if min_price and max_price:
-            criteria.append(f"tầm giá {_format_vnd(min_price)} – {_format_vnd(max_price)}")
-        elif max_price:
-            criteria.append(f"ngân sách dưới {_format_vnd(max_price)}")
-        elif min_price:
-            criteria.append(f"từ {_format_vnd(min_price)} trở lên")
+    criteria = []
+    cat_labels = {
+        "vot-cau-long": "Vợt cầu lông",
+        "giay-cau-long": "Giày cầu lông",
+        "qua-cau-long": "Quả cầu lông",
+        "balo-tui-vot": "Balo & Túi vợt",
+        "phu-kien": "Phụ kiện cầu lông",
+    }
+    if cat_slug in cat_labels:
+        criteria.append(f"**{cat_labels[cat_slug]}**")
+    if brand_kw:
+        criteria.append(f"hãng **{brand_kw.upper()}**")
+    if min_price and max_price:
+        criteria.append(f"tầm giá {_format_vnd(min_price)} – {_format_vnd(max_price)}")
+    elif max_price:
+        criteria.append(f"ngân sách dưới {_format_vnd(max_price)}")
+    elif min_price:
+        criteria.append(f"từ {_format_vnd(min_price)} trở lên")
 
-        intro = f"Dựa trên nhu cầu {', '.join(criteria)}, hiện kho Atelier Noir có {len(products)} lựa chọn nổi bật nhất dành cho bạn:"
+    if criteria:
+        intro = f"Dựa trên yêu cầu {', '.join(criteria)}, kho **SmashPro** gợi ý {len(products)} sản phẩm nổi bật nhất:"
     else:
-        intro = "Dưới đây là những thiết kế phụ kiện tiêu biểu đang sẵn hàng tại **Atelier Noir** mà bạn có thể tham khảo:"
+        intro = "Dưới đây là những dụng cụ cầu lông nổi bật đang sẵn hàng tại **SmashPro Badminton**:"
 
     lines = [intro]
     for p in products:
+        min_p, stock, sample_v = _product_price_stock(p)
+        brand_label = p.brand.name if p.brand else ""
         lines.append(
-            f"• **{p.name}** — {_format_vnd(p.price)} ({p.material}, màu {p.color}, còn {p.stock} sản phẩm)."
+            f"• **{p.name}** ({brand_label}) — từ {_format_vnd(min_p)} | Phân loại tiêu biểu: {sample_v} (còn {stock} sp)."
         )
-    lines.append("Bạn có thể bấm trực tiếp vào thẻ sản phẩm bên dưới để xem chi tiết hoặc thêm vào giỏ hàng nhé!")
+    lines.append("Bấm trực tiếp vào thẻ sản phẩm bên dưới để chọn thông số (3U/4U, size giày) và đặt hàng nhanh nhé!")
 
     return ChatbotResponse(
+        session_id=session_id,
         reply="\n".join(lines),
         suggested_products=[_to_card(p) for p in products],
         mode="smart_db",
@@ -214,23 +262,31 @@ async def _call_ai_provider(
     if not api_key:
         return None
 
-    catalog_text = "\n".join(
-        f"- [ID:{p.id}] {p.name} | Danh mục: {p.category.name if p.category else ''} | "
-        f"Giá: {_format_vnd(p.price)} | Chất liệu: {p.material} | Màu: {p.color} | Tồn kho: {p.stock}"
-        for p in catalog_products
-    )
+    catalog_lines = []
+    for p in catalog_products:
+        min_p, total_stock, _ = _product_price_stock(p)
+        if total_stock <= 0:
+            continue
+        variants_str = ", ".join(
+            f"{v.name} ({_format_vnd(v.price)}, tồn {v.stock})"
+            for v in p.variants
+            if v.is_active and v.stock > 0
+        )
+        catalog_lines.append(
+            f"- {p.name} | Hãng: {p.brand.name if p.brand else ''} | "
+            f"Danh mục: {p.category.name if p.category else ''} | Biến thể: {variants_str}"
+        )
 
     system_prompt = (
-        "Bạn là chuyên viên tư vấn thời trang cao cấp của thương hiệu Atelier Noir (chuyên Mũ/Nón, Ví da, Nịt/Thắt lưng). "
-        "Phong cách giao tiếp: lịch thiệp, súc tích, tinh tế bằng tiếng Việt. "
-        "CHỈ tư vấn dựa trên danh sách sản phẩm có sẵn sau đây, tuyệt đối không bịa sản phẩm hay giá:\n"
-        f"{catalog_text}\n"
-        "Trả lời ngắn gọn (3-5 câu), nêu rõ tên sản phẩm, giá và gợi ý phối đồ thực tế."
+        "Bạn là chuyên gia tư vấn dụng cụ cầu lông tại cửa hàng SmashPro Badminton. "
+        "Phong cách giao tiếp: nhiệt tình, am hiểu kỹ thuật cầu lông (3U/4U, điểm cân bằng, độ cứng thân vợt, mức căng cước, size giày), súc tích bằng tiếng Việt. "
+        "CHỈ tư vấn các sản phẩm có thật trong kho sau đây, tuyệt đối không bịa giá hay sản phẩm:\n"
+        + "\n".join(catalog_lines)
+        + "\nTrả lời ngắn gọn (3-5 câu), nêu rõ tên sản phẩm, phiên bản phù hợp và giá."
     )
 
     try:
         async with httpx.AsyncClient(timeout=20.0) as client:
-            # Auto-detect OpenAI key vs Google Gemini key
             if api_key.startswith("sk-"):
                 messages = [{"role": "system", "content": system_prompt}]
                 for h in history[-6:]:
@@ -240,12 +296,15 @@ async def _call_ai_provider(
                 resp = await client.post(
                     "https://api.openai.com/v1/chat/completions",
                     headers={"Authorization": f"Bearer {api_key}"},
-                    json={"model": settings.AI_MODEL or "gpt-4o-mini", "messages": messages, "temperature": 0.6},
+                    json={
+                        "model": settings.AI_MODEL or "gpt-4o-mini",
+                        "messages": messages,
+                        "temperature": 0.6,
+                    },
                 )
                 resp.raise_for_status()
                 return resp.json()["choices"][0]["message"]["content"].strip()
 
-            # Default: Google Gemini API
             model = settings.AI_MODEL or "gemini-2.5-flash"
             url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={api_key}"
             contents = []
@@ -272,31 +331,81 @@ async def _call_ai_provider(
         return None
 
 
+def get_or_create_conversation(
+    db: Session,
+    session_id: Optional[str],
+    user_id: Optional[int],
+) -> ChatConversation:
+    sid = (session_id or "").strip() or f"sess_{uuid.uuid4().hex[:16]}"
+    conv = db.query(ChatConversation).filter(ChatConversation.session_id == sid).first()
+    if not conv:
+        conv = ChatConversation(session_id=sid, user_id=user_id)
+        db.add(conv)
+        db.commit()
+        db.refresh(conv)
+    elif user_id and not conv.user_id:
+        conv.user_id = user_id
+        db.commit()
+        db.refresh(conv)
+    return conv
+
+
 async def generate_chatbot_response(
     db: Session,
     message: str,
+    session_id: Optional[str],
+    user_id: Optional[int],
     history: list[ChatHistoryItem],
 ) -> ChatbotResponse:
+    conv = get_or_create_conversation(db, session_id, user_id)
+
+    # Load DB history if caller didn't pass history
+    effective_history = history
+    if not effective_history and conv.messages:
+        effective_history = [
+            ChatHistoryItem(role=m.sender, content=m.content)
+            for m in conv.messages[-8:]
+        ]
+
+    # Save user message to chat_messages
+    db.add(ChatMessage(conversation_id=conv.id, sender="user", content=message))
+    db.commit()
+
     relevant_products = _select_relevant_products(db, message, limit=3)
 
+    response_obj: ChatbotResponse
     if settings.AI_API_KEY.strip():
         all_active = (
             db.query(Product)
-            .options(joinedload(Product.category))
-            .filter(Product.is_active.is_(True), Product.stock > 0)
+            .options(
+                joinedload(Product.category),
+                joinedload(Product.brand),
+                joinedload(Product.variants),
+                joinedload(Product.images),
+            )
+            .filter(Product.is_active.is_(True))
             .all()
         )
-        ai_reply = await _call_ai_provider(message, history, all_active)
+        ai_reply = await _call_ai_provider(message, effective_history, all_active)
         if ai_reply:
-            return ChatbotResponse(
+            response_obj = ChatbotResponse(
+                session_id=conv.session_id,
                 reply=ai_reply,
                 suggested_products=[_to_card(p) for p in relevant_products],
                 mode="ai",
                 quick_replies=[
-                    "Tư vấn thêm theo tầm giá",
-                    "Cách bảo quản da bò thật",
-                    "Gợi ý phối đồ đi tiệc",
+                    "Tư vấn mức căng cước phù hợp",
+                    "Chọn vợt 3U hay 4U?",
+                    "Gợi ý giày Yonex bán chạy",
                 ],
             )
+        else:
+            response_obj = _build_smart_db_reply(conv.session_id, message, relevant_products)
+    else:
+        response_obj = _build_smart_db_reply(conv.session_id, message, relevant_products)
 
-    return _build_smart_db_reply(message, relevant_products)
+    # Save assistant message to chat_messages
+    db.add(ChatMessage(conversation_id=conv.id, sender="assistant", content=response_obj.reply))
+    db.commit()
+
+    return response_obj

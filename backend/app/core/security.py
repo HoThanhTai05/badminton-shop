@@ -1,3 +1,5 @@
+import hashlib
+import secrets
 from datetime import datetime, timedelta, timezone
 from typing import Any, Optional
 from jose import JWTError, jwt
@@ -15,9 +17,20 @@ def get_password_hash(password: str) -> str:
     return pwd_context.hash(password)
 
 
+def generate_secure_token() -> tuple[str, str]:
+    """Return (raw_token, sha256_hex_hash) for email verification & password reset."""
+    raw = secrets.token_urlsafe(32)
+    token_hash = hashlib.sha256(raw.encode("utf-8")).hexdigest()
+    return raw, token_hash
+
+
+def hash_token(raw_token: str) -> str:
+    return hashlib.sha256(raw_token.encode("utf-8")).hexdigest()
+
+
 def create_access_token(
     subject: str | int,
-    role: str = "user",
+    role: str = "customer",
     expires_delta: Optional[timedelta] = None,
 ) -> str:
     expire = datetime.now(timezone.utc) + (
