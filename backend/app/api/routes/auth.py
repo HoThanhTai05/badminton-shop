@@ -1,5 +1,6 @@
 import re
 import secrets
+from datetime import datetime, timedelta, timezone
 from urllib.parse import urlencode
 import httpx
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, status
@@ -7,80 +8,132 @@ from fastapi.responses import RedirectResponse
 from fastapi.security import OAuth2PasswordRequestForm
 from sqlalchemy import or_
 from sqlalchemy.orm import Session
+from app.api.deps import get_current_active_user
 from app.core.config import settings
 from app.core.database import get_db
-from app.core.security import create_access_token, get_password_hash, verify_password
-from app.models.user import User
+from app.core.security import (
+    create_access_token,
+    generate_secure_token,
+    get_password_hash,
+    hash_token,
+    verify_password,
+)
+from app.models.user import SocialAccount, User, UserToken
 from app.schemas.auth import (
+    ForgotPasswordRequest,
     LoginRequest,
+    MessageResponse,
     OAuthTokenExchangeRequest,
     RegisterRequest,
+    ResetPasswordRequest,
     TokenResponse,
+    VerifyEmailRequest,
 )
-from app.services.email_service import send_welcome_email
+from app.services.email_service import (
+    send_password_reset_email,
+    send_verification_email,
+    send_welcome_email,
+)
 
 router = APIRouter(prefix="/auth", tags=["Authentication"])
 
 
+def _utcnow_naive() -> datetime:
+    return datetime.now(timezone.utc).replace(tzinfo=None)
+
+
 def _generate_unique_username(db: Session, base: str) -> str:
-    clean = re.sub(r"[^a-zA-Z0-9_]", "", base.lower())[:24] or "member"
+    clean = re.sub(r"[^a-zA-Z0-9_]", "", base.lower())[:24] or "player"
     candidate = clean
     while db.query(User).filter(User.username == candidate).first():
         candidate = f"{clean}_{secrets.token_hex(2)}"
     return candidate
 
 
+def _create_user_token(db: Session, user_id: int, token_type: str, ttl_minutes: int) -> str:
+    raw, token_hash = generate_secure_token()
+    db_token = UserToken(
+        user_id=user_id,
+        type=token_type,
+        token_hash=token_hash,
+        expires_at=_utcnow_naive() + timedelta(minutes=ttl_minutes),
+    )
+    db.add(db_token)
+    db.commit()
+    return raw
+
+
 def _upsert_oauth_user(
     db: Session,
     background_tasks: BackgroundTasks,
     provider: str,
-    oauth_id: str,
+    provider_user_id: str,
     email: str,
     full_name: str,
     avatar_url: str | None = None,
 ) -> User:
-    user = (
-        db.query(User)
-        .filter(User.auth_provider == provider, User.oauth_id == oauth_id)
+    social = (
+        db.query(SocialAccount)
+        .filter(
+            SocialAccount.provider == provider,
+            SocialAccount.provider_user_id == provider_user_id,
+        )
         .first()
     )
+    user = social.user if social else None
+
     if not user and email:
-        user = db.query(User).filter(User.email == email).first()
+        user = db.query(User).filter(User.email == email.lower().strip()).first()
 
     if user:
-        if not user.is_active:
+        if user.status != "active":
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail="Tài khoản của bạn hiện đang bị khóa.",
             )
-        if not user.oauth_id:
-            user.oauth_id = oauth_id
+        if not social:
+            db.add(
+                SocialAccount(
+                    user_id=user.id,
+                    provider=provider,
+                    provider_user_id=provider_user_id,
+                )
+            )
         if avatar_url and not user.avatar_url:
             user.avatar_url = avatar_url
+        if not user.email_verified_at:
+            user.email_verified_at = _utcnow_naive()
         db.commit()
         db.refresh(user)
         return user
 
-    # Auto-create new user in MySQL on first social login
-    fallback_email = email or f"{provider}_{oauth_id}@social.ateliernoir.vn"
-    base_name = fallback_email.split("@")[0] if email else f"{provider}_{oauth_id[:8]}"
+    fallback_email = (email or "").lower().strip() or f"{provider}_{provider_user_id}@social.badminton.vn"
+    base_name = fallback_email.split("@")[0] if email else f"{provider}_{provider_user_id[:8]}"
     new_user = User(
         username=_generate_unique_username(db, base_name),
         email=fallback_email,
-        hashed_password=None,
-        full_name=full_name or "Thành viên Atelier Noir",
+        password_hash=None,
+        full_name=full_name or "Vận động viên SmashPro",
         avatar_url=avatar_url,
-        role="user",
-        is_active=True,
-        auth_provider=provider,
-        oauth_id=oauth_id,
+        role="customer",
+        status="active",
+        email_verified_at=_utcnow_naive(),
     )
     db.add(new_user)
+    db.flush()
+
+    db.add(
+        SocialAccount(
+            user_id=new_user.id,
+            provider=provider,
+            provider_user_id=provider_user_id,
+        )
+    )
     db.commit()
     db.refresh(new_user)
 
     if email:
-        background_tasks.add_task(send_welcome_email, new_user.email, new_user.full_name)
+        background_tasks.add_task(send_welcome_email, new_user.email, new_user.full_name or "")
     return new_user
 
 
@@ -90,9 +143,11 @@ def register(
     background_tasks: BackgroundTasks,
     db: Session = Depends(get_db),
 ):
+    username = payload.username.strip()
+    email = payload.email.lower().strip()
     exists = (
         db.query(User)
-        .filter(or_(User.username == payload.username, User.email == payload.email))
+        .filter(or_(User.username == username, User.email == email))
         .first()
     )
     if exists:
@@ -102,22 +157,124 @@ def register(
         )
 
     user = User(
-        username=payload.username.strip(),
-        email=payload.email.lower().strip(),
-        hashed_password=get_password_hash(payload.password),
-        full_name=payload.full_name.strip() or payload.username.strip(),
+        username=username,
+        email=email,
+        password_hash=get_password_hash(payload.password),
+        full_name=payload.full_name.strip() or username,
         phone=payload.phone,
-        role="user",
-        is_active=True,
-        auth_provider="local",
+        role="customer",
+        status="active",
     )
     db.add(user)
     db.commit()
     db.refresh(user)
 
-    background_tasks.add_task(send_welcome_email, user.email, user.full_name)
+    raw_verify_token = _create_user_token(db, user.id, "verify_email", ttl_minutes=60 * 24)
+    verify_url = f"{settings.FRONTEND_URL}/verify-email?token={raw_verify_token}"
+    background_tasks.add_task(
+        send_verification_email, user.email, user.full_name or user.username, verify_url
+    )
+
     token = create_access_token(subject=user.id, role=user.role)
     return TokenResponse(access_token=token, user=user)
+
+
+@router.post("/verify-email", response_model=MessageResponse)
+def verify_email(payload: VerifyEmailRequest, db: Session = Depends(get_db)):
+    token_hash = hash_token(payload.token.strip())
+    db_token = (
+        db.query(UserToken)
+        .filter(
+            UserToken.type == "verify_email",
+            UserToken.token_hash == token_hash,
+        )
+        .first()
+    )
+    if not db_token or db_token.used_at is not None or db_token.expires_at < _utcnow_naive():
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Liên kết xác thực email không hợp lệ hoặc đã hết hạn.",
+        )
+
+    user = db.query(User).filter(User.id == db_token.user_id).first()
+    if not user:
+        raise HTTPException(status_code=404, detail="Không tìm thấy tài khoản.")
+
+    now = _utcnow_naive()
+    db_token.used_at = now
+    user.email_verified_at = now
+    db.commit()
+    return MessageResponse(message="Xác thực email thành công! Tài khoản của bạn đã được kích hoạt.")
+
+
+@router.post("/resend-verification", response_model=MessageResponse)
+def resend_verification(
+    background_tasks: BackgroundTasks,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_active_user),
+):
+    if current_user.email_verified_at is not None:
+        return MessageResponse(message="Email của bạn đã được xác thực trước đó.")
+
+    raw_verify_token = _create_user_token(db, current_user.id, "verify_email", ttl_minutes=60 * 24)
+    verify_url = f"{settings.FRONTEND_URL}/verify-email?token={raw_verify_token}"
+    background_tasks.add_task(
+        send_verification_email,
+        current_user.email,
+        current_user.full_name or current_user.username,
+        verify_url,
+    )
+    return MessageResponse(message="Đã gửi lại email xác thực tới hộp thư của bạn.")
+
+
+@router.post("/forgot-password", response_model=MessageResponse)
+def forgot_password(
+    payload: ForgotPasswordRequest,
+    background_tasks: BackgroundTasks,
+    db: Session = Depends(get_db),
+):
+    email = payload.email.lower().strip()
+    user = db.query(User).filter(User.email == email).first()
+    if user and user.status == "active":
+        raw_reset_token = _create_user_token(db, user.id, "reset_password", ttl_minutes=60)
+        reset_url = f"{settings.FRONTEND_URL}/reset-password?token={raw_reset_token}"
+        background_tasks.add_task(
+            send_password_reset_email,
+            user.email,
+            user.full_name or user.username,
+            reset_url,
+        )
+    # Generic response to prevent email enumeration
+    return MessageResponse(
+        message="Nếu email tồn tại trong hệ thống, chúng tôi đã gửi hướng dẫn đặt lại mật khẩu qua email."
+    )
+
+
+@router.post("/reset-password", response_model=MessageResponse)
+def reset_password(payload: ResetPasswordRequest, db: Session = Depends(get_db)):
+    token_hash = hash_token(payload.token.strip())
+    db_token = (
+        db.query(UserToken)
+        .filter(
+            UserToken.type == "reset_password",
+            UserToken.token_hash == token_hash,
+        )
+        .first()
+    )
+    if not db_token or db_token.used_at is not None or db_token.expires_at < _utcnow_naive():
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Liên kết đặt lại mật khẩu không hợp lệ hoặc đã hết hạn.",
+        )
+
+    user = db.query(User).filter(User.id == db_token.user_id).first()
+    if not user:
+        raise HTTPException(status_code=404, detail="Không tìm thấy tài khoản.")
+
+    user.password_hash = get_password_hash(payload.new_password)
+    db_token.used_at = _utcnow_naive()
+    db.commit()
+    return MessageResponse(message="Đặt lại mật khẩu thành công! Bạn có thể đăng nhập với mật khẩu mới.")
 
 
 @router.post("/login", response_model=TokenResponse)
@@ -128,12 +285,12 @@ def login_json(payload: LoginRequest, db: Session = Depends(get_db)):
         .filter(or_(User.username == ident, User.email == ident.lower()))
         .first()
     )
-    if not user or not user.hashed_password or not verify_password(payload.password, user.hashed_password):
+    if not user or not user.password_hash or not verify_password(payload.password, user.password_hash):
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Thông tin đăng nhập không chính xác.",
         )
-    if not user.is_active:
+    if user.status != "active":
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Tài khoản của bạn hiện đang bị khóa.",
@@ -210,7 +367,7 @@ async def google_oauth_callback(
         db=db,
         background_tasks=background_tasks,
         provider="google",
-        oauth_id=str(profile["sub"]),
+        provider_user_id=str(profile["sub"]),
         email=profile.get("email", ""),
         full_name=profile.get("name", ""),
         avatar_url=profile.get("picture"),
@@ -225,7 +382,6 @@ async def google_token_exchange(
     background_tasks: BackgroundTasks,
     db: Session = Depends(get_db),
 ):
-    """Verify Google id_token or access_token sent directly from React SPA."""
     async with httpx.AsyncClient(timeout=15.0) as client:
         resp = await client.get(
             "https://oauth2.googleapis.com/tokeninfo",
@@ -244,7 +400,7 @@ async def google_token_exchange(
         db=db,
         background_tasks=background_tasks,
         provider="google",
-        oauth_id=str(profile.get("sub")),
+        provider_user_id=str(profile.get("sub")),
         email=profile.get("email", ""),
         full_name=profile.get("name", ""),
         avatar_url=profile.get("picture"),
@@ -306,7 +462,7 @@ async def facebook_oauth_callback(
         db=db,
         background_tasks=background_tasks,
         provider="facebook",
-        oauth_id=str(profile["id"]),
+        provider_user_id=str(profile["id"]),
         email=profile.get("email", ""),
         full_name=profile.get("name", ""),
         avatar_url=avatar,
@@ -321,7 +477,6 @@ async def facebook_token_exchange(
     background_tasks: BackgroundTasks,
     db: Session = Depends(get_db),
 ):
-    """Verify Facebook access_token sent directly from React SPA."""
     async with httpx.AsyncClient(timeout=15.0) as client:
         profile_resp = await client.get(
             "https://graph.facebook.com/me",
@@ -336,7 +491,7 @@ async def facebook_token_exchange(
         db=db,
         background_tasks=background_tasks,
         provider="facebook",
-        oauth_id=str(profile["id"]),
+        provider_user_id=str(profile["id"]),
         email=profile.get("email", ""),
         full_name=profile.get("name", ""),
         avatar_url=avatar,

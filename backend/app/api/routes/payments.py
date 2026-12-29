@@ -1,5 +1,4 @@
 import logging
-import secrets
 from datetime import datetime, timezone
 from decimal import Decimal
 import stripe
@@ -8,8 +7,7 @@ from sqlalchemy.orm import Session, joinedload
 from app.api.deps import get_current_active_user
 from app.core.config import settings
 from app.core.database import get_db
-from app.models.cart import CartItem
-from app.models.order import Order, OrderItem
+from app.models.order import Order, Payment
 from app.models.user import User
 from app.schemas.payment import (
     CheckoutSessionRequest,
@@ -18,35 +16,40 @@ from app.schemas.payment import (
     VerifySessionResponse,
 )
 from app.services.email_service import send_order_confirmation_email
+from app.services.order_service import create_order_from_cart
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/payments", tags=["Payments (Stripe)"])
 
 
-def _generate_order_code() -> str:
-    stamp = datetime.now(timezone.utc).strftime("%Y%m%d")
-    return f"AN-{stamp}-{secrets.token_hex(3).upper()}"
-
-
-def _mark_order_paid_and_notify(
+def _mark_payment_paid_and_notify(
     db: Session,
-    order: Order,
+    payment: Payment,
     payment_intent_id: str | None,
     background_tasks: BackgroundTasks,
 ) -> bool:
-    """Idempotently transition Pending -> Paid and trigger Mailtrap confirmation email once."""
-    if order.status == "Paid":
+    """Idempotently mark payment paid, transition order to confirmed, and trigger email."""
+    if payment.status == "paid":
         return False
 
-    order.status = "Paid"
+    now = datetime.now(timezone.utc).replace(tzinfo=None)
+    payment.status = "paid"
+    payment.paid_at = now
     if payment_intent_id:
-        order.stripe_payment_intent_id = payment_intent_id
-    db.commit()
-    db.refresh(order)
+        payment.stripe_payment_intent_id = payment_intent_id
 
-    user = db.query(User).filter(User.id == order.user_id).first()
-    if user and user.email:
-        background_tasks.add_task(send_order_confirmation_email, user.email, order)
+    order = payment.order
+    if order and order.status == "pending":
+        order.status = "confirmed"
+
+    db.commit()
+    db.refresh(payment)
+    if order:
+        db.refresh(order)
+
+    user = db.query(User).filter(User.id == order.user_id).first() if order else None
+    if user and user.email and order:
+        background_tasks.add_task(send_order_confirmation_email, user.email, order, "stripe")
         return True
     return False
 
@@ -68,95 +71,86 @@ def create_stripe_checkout_session(
     if payload.order_id is not None:
         order = (
             db.query(Order)
-            .options(joinedload(Order.items))
+            .options(joinedload(Order.items), joinedload(Order.payments))
             .filter(Order.id == payload.order_id, Order.user_id == current_user.id)
             .first()
         )
         if not order:
             raise HTTPException(status_code=404, detail="Không tìm thấy đơn hàng.")
-        if order.status != "Pending":
+        if order.status != "pending":
             raise HTTPException(status_code=400, detail="Đơn hàng này không ở trạng thái chờ thanh toán.")
+        payment = next((p for p in order.payments if p.method == "stripe"), None)
+        if not payment:
+            payment = Payment(
+                order_id=order.id,
+                method="stripe",
+                amount=order.total_amount,
+                status="pending",
+            )
+            db.add(payment)
+            db.commit()
+            db.refresh(payment)
     else:
-        if not (payload.shipping_name and payload.shipping_phone and payload.shipping_address):
+        if not (payload.receiver_name and payload.receiver_phone and payload.shipping_address):
             raise HTTPException(
                 status_code=400,
-                detail="Vui lòng nhập đầy đủ thông tin giao hàng (tên, số điện thoại, địa chỉ).",
+                detail="Vui lòng nhập đầy đủ thông tin nhận hàng (tên, số điện thoại, địa chỉ).",
             )
-
-        cart_items = (
-            db.query(CartItem)
-            .options(joinedload(CartItem.product))
-            .filter(CartItem.user_id == current_user.id)
-            .all()
-        )
-        if not cart_items:
-            raise HTTPException(status_code=400, detail="Giỏ hàng đang trống.")
-
-        total_amount = Decimal("0.00")
-        order_items: list[OrderItem] = []
-
-        for ci in cart_items:
-            product = ci.product
-            if not product or not product.is_active:
-                raise HTTPException(status_code=400, detail="Có sản phẩm không còn khả dụng.")
-            if ci.quantity > product.stock:
-                raise HTTPException(
-                    status_code=400,
-                    detail=f"Sản phẩm '{product.name}' chỉ còn {product.stock} trong kho.",
-                )
-
-            subtotal = Decimal(product.price) * ci.quantity
-            total_amount += subtotal
-            order_items.append(
-                OrderItem(
-                    product_id=product.id,
-                    product_name=product.name,
-                    product_image=product.image_url,
-                    unit_price=product.price,
-                    quantity=ci.quantity,
-                    subtotal=subtotal,
-                )
-            )
-            product.stock -= ci.quantity
-
-        order = Order(
-            order_code=_generate_order_code(),
+        order, payment = create_order_from_cart(
+            db=db,
             user_id=current_user.id,
-            status="Pending",
-            total_amount=total_amount,
-            shipping_name=payload.shipping_name,
-            shipping_phone=payload.shipping_phone,
+            receiver_name=payload.receiver_name,
+            receiver_phone=payload.receiver_phone,
             shipping_address=payload.shipping_address,
             note=payload.note,
-            items=order_items,
-        )
-        db.add(order)
-        db.query(CartItem).filter(CartItem.user_id == current_user.id).delete()
-        db.commit()
-        order = (
-            db.query(Order)
-            .options(joinedload(Order.items))
-            .filter(Order.id == order.id)
-            .first()
+            coupon_code=payload.coupon_code,
+            payment_method="stripe",
         )
 
-    line_items = []
-    for item in order.items:
-        product_data = {"name": item.product_name}
-        if item.product_image and item.product_image.startswith("http"):
-            product_data["images"] = [item.product_image]
-
-        # VND is a zero-decimal currency in Stripe
-        line_items.append(
+    # Build Stripe line items: if discount is applied, pass exact net total as a clear summary item
+    # or itemized lines when no discount so Stripe total always matches order.total_amount exactly.
+    if Decimal(order.discount_amount) > 0:
+        summary_desc = ", ".join(
+            f"{it.product_name} ({it.variant_name}) x{it.quantity}" for it in order.items
+        )[:450]
+        line_items = [
             {
                 "price_data": {
                     "currency": "vnd",
-                    "product_data": product_data,
-                    "unit_amount": int(item.unit_price),
+                    "product_data": {
+                        "name": f"Đơn hàng SmashPro {order.order_code}",
+                        "description": summary_desc,
+                    },
+                    "unit_amount": max(int(order.total_amount), 0),
                 },
-                "quantity": item.quantity,
+                "quantity": 1,
             }
-        )
+        ]
+    else:
+        line_items = [
+            {
+                "price_data": {
+                    "currency": "vnd",
+                    "product_data": {
+                        "name": f"{it.product_name} — {it.variant_name}",
+                    },
+                    "unit_amount": int(it.price),
+                },
+                "quantity": it.quantity,
+            }
+            for it in order.items
+        ]
+        if Decimal(order.shipping_fee) > 0:
+            line_items.append(
+                {
+                    "price_data": {
+                        "currency": "vnd",
+                        "product_data": {"name": "Phí vận chuyển tiêu chuẩn"},
+                        "unit_amount": int(order.shipping_fee),
+                    },
+                    "quantity": 1,
+                }
+            )
 
     try:
         session = stripe.checkout.Session.create(
@@ -178,7 +172,7 @@ def create_stripe_checkout_session(
             detail=f"Không thể khởi tạo phiên thanh toán Stripe: {exc.user_message or str(exc)}",
         )
 
-    order.stripe_session_id = session.id
+    payment.stripe_session_id = session.id
     db.commit()
 
     return CheckoutSessionResponse(
@@ -186,7 +180,7 @@ def create_stripe_checkout_session(
         session_id=session.id,
         order_id=order.id,
         order_code=order.order_code,
-        total_amount=order.total_amount,
+        total_amount=Decimal(order.total_amount),
     )
 
 
@@ -207,32 +201,30 @@ def verify_stripe_session(
     except stripe.StripeError as exc:
         raise HTTPException(status_code=400, detail=f"Session Stripe không hợp lệ: {exc}")
 
-    order = (
-        db.query(Order)
-        .options(joinedload(Order.items))
-        .filter(
-            Order.stripe_session_id == payload.session_id,
-            Order.user_id == current_user.id,
-        )
+    payment = (
+        db.query(Payment)
+        .options(joinedload(Payment.order).joinedload(Order.items))
+        .filter(Payment.stripe_session_id == payload.session_id)
         .first()
     )
-    if not order:
-        raise HTTPException(status_code=404, detail="Không tìm thấy đơn hàng tương ứng.")
+    if not payment or not payment.order or payment.order.user_id != current_user.id:
+        raise HTTPException(status_code=404, detail="Không tìm thấy giao dịch tương ứng.")
 
     email_sent = False
     if session.payment_status == "paid":
-        email_sent = _mark_order_paid_and_notify(
+        email_sent = _mark_payment_paid_and_notify(
             db=db,
-            order=order,
+            payment=payment,
             payment_intent_id=str(session.payment_intent) if session.payment_intent else None,
             background_tasks=background_tasks,
         )
 
     return VerifySessionResponse(
-        status=order.status,
-        order_id=order.id,
-        order_code=order.order_code,
-        total_amount=order.total_amount,
+        order_status=payment.order.status,
+        payment_status=payment.status,
+        order_id=payment.order.id,
+        order_code=payment.order.order_code,
+        total_amount=Decimal(payment.order.total_amount),
         email_sent=email_sent,
     )
 
@@ -261,16 +253,16 @@ async def stripe_webhook(
         session_id = session_obj.get("id")
         payment_intent = session_obj.get("payment_intent")
 
-        order = (
-            db.query(Order)
-            .options(joinedload(Order.items))
-            .filter(Order.stripe_session_id == session_id)
+        payment = (
+            db.query(Payment)
+            .options(joinedload(Payment.order).joinedload(Order.items))
+            .filter(Payment.stripe_session_id == session_id)
             .first()
         )
-        if order:
-            _mark_order_paid_and_notify(
+        if payment:
+            _mark_payment_paid_and_notify(
                 db=db,
-                order=order,
+                payment=payment,
                 payment_intent_id=str(payment_intent) if payment_intent else None,
                 background_tasks=background_tasks,
             )
