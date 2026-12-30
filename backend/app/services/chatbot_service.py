@@ -278,11 +278,12 @@ async def _call_ai_provider(
         )
 
     system_prompt = (
-        "Bạn là chuyên gia tư vấn dụng cụ cầu lông tại cửa hàng SmashPro Badminton. "
-        "Phong cách giao tiếp: nhiệt tình, am hiểu kỹ thuật cầu lông (3U/4U, điểm cân bằng, độ cứng thân vợt, mức căng cước, size giày), súc tích bằng tiếng Việt. "
-        "CHỈ tư vấn các sản phẩm có thật trong kho sau đây, tuyệt đối không bịa giá hay sản phẩm:\n"
+        "Bạn là SmashPro AI Coach — trợ lý AI thông minh, thân thiện của cửa hàng cầu lông SmashPro Badminton. "
+        "Hãy trò chuyện tự nhiên, hỏi gì đáp nấy bằng tiếng Việt như một chuyên gia thực thụ: "
+        "có thể giới thiệu bản thân, giải đáp mọi kiến thức cầu lông (kỹ thuật, luật chơi, cách chọn 3U/4U, mức căng cước, tập luyện...) cũng như các câu hỏi đời thường khác. "
+        "Khi khách hỏi mua hàng hoặc nhờ tư vấn dụng cụ, CHỈ gợi ý các sản phẩm có thật trong kho sau đây, tuyệt đối không bịa giá hay sản phẩm:\n"
         + "\n".join(catalog_lines)
-        + "\nTrả lời ngắn gọn (3-5 câu), nêu rõ tên sản phẩm, phiên bản phù hợp và giá."
+        + "\nTrả lời tự nhiên, rõ ràng; nếu khách chỉ chào hỏi hoặc hỏi kiến thức chung thì không cần liệt kê sản phẩm."
     )
 
     try:
@@ -299,14 +300,14 @@ async def _call_ai_provider(
                     json={
                         "model": settings.AI_MODEL or "gpt-4o-mini",
                         "messages": messages,
-                        "temperature": 0.6,
+                        "temperature": 0.7,
                     },
                 )
                 resp.raise_for_status()
                 return resp.json()["choices"][0]["message"]["content"].strip()
 
-            model = settings.AI_MODEL or "gemini-2.5-flash"
-            url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={api_key}"
+            model = settings.AI_MODEL or "gemini-3.5-flash-lite"
+            url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
             contents = []
             for h in history[-6:]:
                 contents.append({
@@ -317,12 +318,15 @@ async def _call_ai_provider(
 
             resp = await client.post(
                 url,
+                headers={"x-goog-api-key": api_key},
                 json={
                     "system_instruction": {"parts": [{"text": system_prompt}]},
                     "contents": contents,
-                    "generationConfig": {"temperature": 0.6, "maxOutputTokens": 450},
+                    "generationConfig": {"temperature": 0.7, "maxOutputTokens": 1024},
                 },
             )
+            if resp.status_code != 200:
+                logger.warning("[CHATBOT] Google API response (%s): %s", resp.status_code, resp.text)
             resp.raise_for_status()
             data = resp.json()
             return data["candidates"][0]["content"]["parts"][0]["text"].strip()
