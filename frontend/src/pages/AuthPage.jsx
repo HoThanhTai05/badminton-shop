@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import toast from "react-hot-toast";
-import { Mail, Lock, User, Phone, Zap, KeyRound } from "lucide-react";
+import { Mail, Lock, User, Phone, Zap, KeyRound, Eye, EyeOff } from "lucide-react";
 import PageTransition from "../components/PageTransition";
 import { useAuth } from "../context/AuthContext";
 import { authAPI } from "../services/api";
@@ -9,6 +9,7 @@ import { authAPI } from "../services/api";
 export default function AuthPage() {
   const [mode, setMode] = useState("login"); // login | register | forgot
   const [busy, setBusy] = useState(false);
+  const [showPassword, setShowPassword] = useState(false);
   const { login, register } = useAuth();
   const navigate = useNavigate();
 
@@ -89,7 +90,10 @@ export default function AuthPage() {
             <div className="grid grid-cols-2 border-b border-slate-200 bg-slate-50">
               <button
                 type="button"
-                onClick={() => setMode("login")}
+                onClick={() => {
+                  setMode("login");
+                  setShowPassword(false);
+                }}
                 className={`py-3 text-xs font-extrabold uppercase tracking-wider transition ${
                   mode === "login"
                     ? "border-b-2 border-navy bg-white text-navy"
@@ -100,7 +104,10 @@ export default function AuthPage() {
               </button>
               <button
                 type="button"
-                onClick={() => setMode("register")}
+                onClick={() => {
+                  setMode("register");
+                  setShowPassword(false);
+                }}
                 className={`py-3 text-xs font-extrabold uppercase tracking-wider transition ${
                   mode === "register"
                     ? "border-b-2 border-navy bg-white text-navy"
@@ -148,15 +155,23 @@ export default function AuthPage() {
                   <div className="relative mt-1">
                     <Lock className="absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
                     <input
-                      type="password"
+                      type={showPassword ? "text" : "password"}
                       required
                       value={loginForm.password}
                       onChange={(e) =>
                         setLoginForm({ ...loginForm, password: e.target.value })
                       }
                       placeholder="••••••••"
-                      className="w-full rounded-xl border border-slate-200 bg-slate-50 py-2.5 pl-10 pr-4 text-sm focus:border-navy focus:bg-white focus:outline-none"
+                      className="w-full rounded-xl border border-slate-200 bg-slate-50 py-2.5 pl-10 pr-10 text-sm focus:border-navy focus:bg-white focus:outline-none"
                     />
+                    <button
+                      type="button"
+                      onClick={() => setShowPassword(!showPassword)}
+                      aria-label={showPassword ? "Ẩn mật khẩu" : "Hiện mật khẩu"}
+                      className="absolute right-3.5 top-1/2 -translate-y-1/2 text-slate-400 transition hover:text-navy"
+                    >
+                      {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                    </button>
                   </div>
                 </div>
 
@@ -234,14 +249,22 @@ export default function AuthPage() {
                   <div className="relative mt-1">
                     <Lock className="absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
                     <input
-                      type="password"
+                      type={showPassword ? "text" : "password"}
                       required
                       minLength={6}
                       value={regForm.password}
                       onChange={(e) => setRegForm({ ...regForm, password: e.target.value })}
                       placeholder="Tối thiểu 6 ký tự"
-                      className="w-full rounded-xl border border-slate-200 bg-slate-50 py-2.5 pl-10 pr-4 text-sm focus:border-navy focus:bg-white focus:outline-none"
+                      className="w-full rounded-xl border border-slate-200 bg-slate-50 py-2.5 pl-10 pr-10 text-sm focus:border-navy focus:bg-white focus:outline-none"
                     />
+                    <button
+                      type="button"
+                      onClick={() => setShowPassword(!showPassword)}
+                      aria-label={showPassword ? "Ẩn mật khẩu" : "Hiện mật khẩu"}
+                      className="absolute right-3.5 top-1/2 -translate-y-1/2 text-slate-400 transition hover:text-navy"
+                    >
+                      {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                    </button>
                   </div>
                 </div>
 

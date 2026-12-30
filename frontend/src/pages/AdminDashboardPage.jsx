@@ -682,9 +682,9 @@ export default function AdminDashboardPage() {
                             ))}
                           </div>
                         </td>
-                        <td className="px-4 py-3 text-center">
+                        <td className="px-4 py-3 text-center whitespace-nowrap">
                           <span
-                            className={`rounded-full px-2.5 py-0.5 text-[11px] font-bold ${
+                            className={`inline-flex items-center whitespace-nowrap rounded-full px-2.5 py-1 text-[11px] font-bold ${
                               p.is_active
                                 ? "bg-emerald-100 text-emerald-700"
                                 : "bg-slate-200 text-slate-600"
